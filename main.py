@@ -1,4 +1,3 @@
-
 import streamlit as st
 import gspread
 import random
@@ -241,7 +240,7 @@ def show_input_page():
     )
 
     worker_name = st.text_input(
-        "クラウドワークスの表示名",
+        "クラウドワークスの表示名(クラウドワークス名を入力したら、エンターキーを押すのを忘れないでください)",
         placeholder="例：sample_user123"
     )
 
