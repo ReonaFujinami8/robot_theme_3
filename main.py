@@ -18,6 +18,11 @@ st.set_page_config(
     layout="centered"
 )
 
+
+# ----------------------------------------
+# 動画設定
+# ----------------------------------------
+
 VIDEOS = {
     "A": [
         {"id": "episode_2", "path": "videos/first/episode_2.mp4"},
@@ -36,13 +41,43 @@ VIDEOS = {
     ]
 }
 
-QUESTIONS = [
+
+# ----------------------------------------
+# アンケート設定
+# ----------------------------------------
+
+BASE_QUESTIONS = [
     "女性ロボットの内面をどの程度感じ取ることができましたか。",
     "言葉として明示されていない女性ロボットの意図を、どの程度感じ取ることができましたか。",
     "女性ロボットが独自の人格を持って話しているように、どの程度感じましたか。",
     "対話中の女性ロボットの動きを、どの程度自然だと感じましたか。",
     "女性ロボットが対話にどの程度のめり込んでいると感じましたか。",
 ]
+
+
+# 3つの映像の評価順序
+VIDEO_POSITIONS = [
+    "上の映像",
+    "左下の映像",
+    "右下の映像",
+]
+
+
+# 質問ごとに3つの映像を評価する
+# 質問1：上 → 左下 → 右下
+# 質問2：上 → 左下 → 右下
+# ...
+# 質問5：上 → 左下 → 右下
+
+QUESTIONS = [
+    {
+        "question": question,
+        "position": position,
+    }
+    for question in BASE_QUESTIONS
+    for position in VIDEO_POSITIONS
+]
+
 
 QUESTIONNAIRES = {
     "A": {"name": "アンケート1"},
@@ -83,7 +118,7 @@ def save_result(result):
 
     worksheet.append_row(
         result,
-        value_input_option="USER_ENTERED" # type: ignore
+        value_input_option="USER_ENTERED"  # type: ignore
     )
 
 
@@ -99,7 +134,7 @@ def initialize_session():
         "condition": None,
         "video_index": 0,
 
-        # 現在の動画の状態
+        # 現在のフェーズ
         "phase": "watch",
 
         # 時間計測
@@ -107,7 +142,7 @@ def initialize_session():
         "page_started_monotonic": None,
         "answer_started_monotonic": None,
 
-        # 回答
+        # 動画ごとの回答（各15項目）
         "all_answers": [],
 
         # 動画ごとの視聴時間・回答時間
@@ -125,6 +160,10 @@ def initialize_session():
             st.session_state[key] = value
 
 
+# ----------------------------------------
+# 動画ページ開始
+# ----------------------------------------
+
 def start_video_page():
 
     st.session_state.phase = "watch"
@@ -135,9 +174,7 @@ def start_video_page():
         )
     )
 
-    st.session_state.page_started_monotonic = (
-        time.monotonic()
-    )
+    st.session_state.page_started_monotonic = time.monotonic()
 
     st.session_state.answer_started_monotonic = None
 
@@ -163,27 +200,36 @@ def show_input_page():
     col1, col2 = st.columns(2)
 
     with col1:
+
         st.image(
             "images/child_robot.jpg",
             width="stretch"
         )
+
         st.markdown("**子供型ロボット**")
 
     with col2:
+
         st.image(
             "images/female_robot.jpg",
             width="stretch"
         )
+
         st.markdown("**女性型ロボット（評価対象）**")
 
     st.info(
         """
-        今回のアンケートでは、右側の写真に写っている女性型ロボットの動作を評価していただきます。
+        今回のアンケートでは、右側の写真に写っている
+        女性型ロボットの動作を評価していただきます。
 
-        3種類の動画が画面均等に配置されています。
+        各動画には、3つの映像が正三角形の頂点に沿って配置されています。
 
-        それぞれの動画に対して、発話内容や表情、身体の動き、対話への関わり方などに
-        注目して動画を視聴してください。
+        アンケートでは、各質問について、
+        **上 → 左下 → 右下** の順番で、
+        それぞれの映像を評価していただきます。
+
+        女性型ロボットの発話内容や表情、身体の動き、
+        対話への関わり方などに注目して動画を視聴してください。
         """
     )
 
@@ -215,6 +261,15 @@ def show_input_page():
 
         st.session_state.video_index = 0
 
+        # 回答データを初期化
+        st.session_state.all_answers = []
+
+        st.session_state.all_view_times = []
+        st.session_state.all_answer_times = []
+
+        st.session_state.all_started_at = []
+        st.session_state.all_submitted_at = []
+
         # 最初の動画ページの計測開始
         start_video_page()
 
@@ -237,6 +292,11 @@ def show_evaluation_page():
 
     video = videos[index]
 
+    questionnaire = QUESTIONNAIRES[condition]
+
+    # 1動画につき15項目
+    total_questions = len(QUESTIONS)
+
     st.title("動画評価")
 
     st.progress(
@@ -258,8 +318,10 @@ def show_evaluation_page():
         st.write(
             """
             動画を最後まで視聴してください。
-            
-            ※動画は飛ばしたり速度を上げて視聴しないでください．視聴時間は記録されており，不適切な操作が確認された場合は謝礼をお支払いできません．
+
+            ※動画は飛ばしたり速度を上げたりせずに視聴してください。
+            視聴時間は記録されており、不適切な操作が確認された場合は
+            謝礼をお支払いできません。
             """
         )
 
@@ -270,7 +332,7 @@ def show_evaluation_page():
             type="primary"
         ):
 
-            # 視聴ページの滞在時間
+            # 動画視聴時間
             elapsed = (
                 time.monotonic()
                 - st.session_state.page_started_monotonic
@@ -296,10 +358,18 @@ def show_evaluation_page():
     # ========================================
 
     st.write(
-    "動画の内容を振り返りながら、以下の質問に回答してください。"
-)
+        """
+        動画の内容を振り返りながら、
+        以下の質問に回答してください。
 
+        各質問について、3つの映像を順番に評価してください。
+        """
+    )
+
+    # ----------------------------------------
     # 見返し用動画
+    # ----------------------------------------
+
     st.subheader("動画（見返し用）")
 
     st.caption(
@@ -310,6 +380,10 @@ def show_evaluation_page():
 
     st.divider()
 
+    # ----------------------------------------
+    # アンケート
+    # ----------------------------------------
+
     st.subheader("アンケート")
 
     st.caption(
@@ -318,19 +392,42 @@ def show_evaluation_page():
 
     answers = []
 
-    for i, question in enumerate(QUESTIONS):
+    # ----------------------------------------
+    # 5種類の質問
+    # 各質問について、上 → 左下 → 右下
+    # ----------------------------------------
 
-        answer = st.radio(
-            question,
-            options=[1, 2, 3, 4, 5, 6, 7],
-            index=None,
-            horizontal=True,
-            key=f"answer_{index}_{i}"
+    for q_index, question in enumerate(BASE_QUESTIONS):
+
+        st.markdown(
+            f"### 質問 {q_index + 1} / {len(BASE_QUESTIONS)}"
         )
 
-        answers.append(answer)
+        st.write(question)
 
-    st.divider()
+        # 3つの映像を順番に評価
+        for position_index, position in enumerate(VIDEO_POSITIONS):
+
+            st.markdown(
+                f"**評価対象：{position}**"
+            )
+
+            answer = st.radio(
+                "評価を選択してください",
+                options=[1, 2, 3, 4, 5, 6, 7],
+                index=None,
+                horizontal=True,
+                key=f"answer_{index}_{q_index}_{position_index}",
+                label_visibility="collapsed"
+            )
+
+            answers.append(answer)
+
+        st.divider()
+
+    # ----------------------------------------
+    # 次へボタン
+    # ----------------------------------------
 
     button_label = (
         "評価を完了する"
@@ -349,7 +446,10 @@ def show_evaluation_page():
 
             return
 
+        # ------------------------------------
         # 回答時間
+        # ------------------------------------
+
         answer_elapsed = (
             time.monotonic()
             - st.session_state.answer_started_monotonic
@@ -361,10 +461,11 @@ def show_evaluation_page():
             )
         )
 
-        # 回答を保存
-        st.session_state.all_answers.append(
-            answers
-        )
+        # ------------------------------------
+        # 今回の動画の回答を蓄積
+        # ------------------------------------
+
+        st.session_state.all_answers.append(answers)
 
         st.session_state.all_answer_times.append(
             round(answer_elapsed, 2)
@@ -401,25 +502,33 @@ def show_evaluation_page():
                 condition,
             ]
 
+            # ------------------------------------
             # 各動画の回答・時間・日時
+            # ------------------------------------
+
             for i in range(len(videos)):
 
+                # 15項目の回答
                 result.extend(
                     st.session_state.all_answers[i]
                 )
 
+                # 初回視聴時間
                 result.append(
                     st.session_state.all_view_times[i]
                 )
 
+                # アンケート回答時間
                 result.append(
                     st.session_state.all_answer_times[i]
                 )
 
+                # 動画ページ開始日時
                 result.append(
                     st.session_state.all_started_at[i]
                 )
 
+                # アンケート回答完了日時
                 result.append(
                     st.session_state.all_submitted_at[i]
                 )
@@ -429,6 +538,12 @@ def show_evaluation_page():
                 save_result(result)
 
             except Exception as e:
+
+                # 保存失敗時、最後の動画のデータを取り消す
+                st.session_state.all_answers.pop()
+                st.session_state.all_answer_times.pop()
+                st.session_state.all_started_at.pop()
+                st.session_state.all_submitted_at.pop()
 
                 st.error(
                     f"データの保存に失敗しました: {e}"
@@ -456,9 +571,10 @@ def show_complete_page():
     st.write(
         """
         ご協力ありがとうございました。
-        本実験に参加いただき，誠にありがとうございます。
+        本実験に参加いただき、誠にありがとうございます。
 
-        終了後は、謝礼入金のため、以下のひらがな2文字の合言葉を入れてください。
+        終了後は、謝礼入金のため、
+        以下のひらがな2文字の合言葉を入れてください。
 
         「ぽう」
         """
