@@ -525,6 +525,10 @@ def show_evaluation_page():
         (index + 1) / total_videos
     )
 
+    st.caption(
+        f"（動画 {index + 1} / {total_videos}）"
+    )
+
     st.divider()
 
     # ====================================
